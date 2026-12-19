@@ -39,12 +39,13 @@ class HealthAkinatorApp {
             localStorage.setItem("gemini_api_key", this.geminiApiKey);
         }
 
-        let savedModel = localStorage.getItem("gemini_model") || "gemini-3.8-flash";
-        // 旧世代モデルや過去の初期値からGemini 3.8 Flashへ初期移行
-        if (!savedModel.startsWith("gemini-3") || !localStorage.getItem("gemini_model_v38_migrated")) {
-            savedModel = "gemini-3.8-flash";
+        const defaultModel = (window.LOCAL_ENV_CONFIG && window.LOCAL_ENV_CONFIG.DEFAULT_MODEL) || "gemini-4-hydrogen";
+        let savedModel = localStorage.getItem("gemini_model") || defaultModel;
+        // 旧世代モデルや過去の初期値、または未対応モデルからGemini 4 Hydrogenへ初期移行
+        if (!localStorage.getItem("gemini_model_v4_migrated") || !this.getModelNameMap()[savedModel]) {
+            savedModel = defaultModel;
             localStorage.setItem("gemini_model", savedModel);
-            localStorage.setItem("gemini_model_v38_migrated", "1");
+            localStorage.setItem("gemini_model_v4_migrated", "1");
         }
         this.geminiModel = savedModel;
         this.isAiMode = !!this.geminiApiKey;
@@ -118,17 +119,20 @@ class HealthAkinatorApp {
         this.elAiBadge = document.getElementById("aiModeBadge");
     }
 
+    getModelNameMap() {
+        return {
+            "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+            "gemini-4-neon": "Gemini 4 Neon",
+            "gemini-4-carbon": "Gemini 4 Carbon",
+            "gemini-3.5-flash-lite": "Gemini 3.5 Lite",
+            "gemini-3.1-flash-lite": "Gemini 3.1 Lite"
+        };
+    }
+
     updateAiModeBadge() {
         if (!this.elAiBadge) return;
         if (this.geminiApiKey) {
-            const modelNameMap = {
-                "gemini-3.8-flash": "Gemini 3.8 Flash",
-                "gemini-3.6-flash": "Gemini 3.6 Flash",
-                "gemini-3.5-flash": "Gemini 3.5 Flash",
-                "gemini-3.5-flash-lite": "Gemini 3.5 Lite",
-                "gemini-3.1-flash-lite": "Gemini 3.1 Lite"
-            };
-            const label = modelNameMap[this.geminiModel] || this.geminiModel;
+            const label = this.getModelNameMap()[this.geminiModel] || this.geminiModel;
             this.elAiBadge.innerHTML = `⚡ <strong>${label} モード</strong>`;
             this.elAiBadge.className = "ai-badge active";
             this.elAiBadge.title = `${label} とリアルタイム通信中：あらゆる症状に完全に適応します`;
@@ -571,13 +575,18 @@ class HealthAkinatorApp {
         });
     }
 
-    async callGemini(promptText, retryCount = 0) {
-        const primaryModel = this.geminiModel || "gemini-3.8-flash";
-        const fallbackModels = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"].filter(m => m !== primaryModel);
+    getModelSelection(retryCount = 0) {
+        const primaryModel = this.geminiModel || "gemini-4-hydrogen";
+        const fallbackModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"].filter(m => m !== primaryModel);
         let model = primaryModel;
         if (retryCount > 0 && retryCount <= fallbackModels.length) {
             model = fallbackModels[retryCount - 1];
         }
+        return { model, fallbackModels };
+    }
+
+    async callGemini(promptText, retryCount = 0) {
+        const { model, fallbackModels } = this.getModelSelection(retryCount);
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.geminiApiKey}`;
         const systemInstruction = `あなたは「ヘルス・アキネーター」です。ユーザーの症状に関する質問を1問ずつ行い、可能性のある一般的な病気や体調不良の原因を推測するAI助手です。
 親切で丁寧でありつつ、「あなたの体の声、少しずつ見えてきましたよ…」といった、アキネーターを彷彿とさせる自信ありげでテンポの良い対話を行ってください。
@@ -1007,12 +1016,7 @@ class HealthAkinatorApp {
 
     // Gemini APIによる相談応答
     async callGeminiConsultationApi(query, retryCount = 0) {
-        const primaryModel = this.geminiModel || "gemini-3.8-flash";
-        const fallbackModels = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"].filter(m => m !== primaryModel);
-        let model = primaryModel;
-        if (retryCount > 0 && retryCount <= fallbackModels.length) {
-            model = fallbackModels[retryCount - 1];
-        }
+        const { model, fallbackModels } = this.getModelSelection(retryCount);
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.geminiApiKey}`;
 
         const contextDisease = JSON.stringify(this.lastResultData || this.lastTopDisease || {});
